@@ -85,7 +85,7 @@ export function parseUSCCBFeed(xml: string, lang: ReadingLanguage): Map<string, 
 
     byDate.set(isoDate, {
       readings,
-      liturgicalColor: determineLiturgicalColor(title, lang),
+      liturgicalColor: determineLiturgicalColor(title, isoDate),
       season: title || (lang === 'es' ? 'Tiempo Ordinario' : 'Ordinary Time'),
     });
   }
@@ -148,41 +148,80 @@ function splitHeading(heading: string): { rawLabel: string; citation: string } {
   return known ? { rawLabel: known[1], citation: known[2].trim() } : { rawLabel: text, citation: '' };
 }
 
-function determineLiturgicalColor(title: string, lang: ReadingLanguage): string {
+/** Easter Sunday (UTC midnight) for a Gregorian year: anonymous Gregorian algorithm. */
+function easterSunday(year: number): number {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return Date.UTC(year, month - 1, day);
+}
+
+type Season = 'advent' | 'christmas' | 'lent' | 'triduum' | 'easter' | 'ordinary';
+
+/** Liturgical season for a date, using the US calendar (Epiphany moved to Sunday). */
+export function liturgicalSeason(isoDate: string): Season {
+  const time = Date.parse(isoDate);
+  const year = new Date(time).getUTCFullYear();
+
+  // Advent starts on the Sunday from Nov 27 to Dec 3.
+  const nov27 = Date.UTC(year, 10, 27);
+  const adventStart = nov27 + ((7 - new Date(nov27).getUTCDay()) % 7) * DAY_MS;
+  if (time >= adventStart && time < Date.UTC(year, 11, 25)) return 'advent';
+  if (time >= Date.UTC(year, 11, 25)) return 'christmas';
+
+  // Christmas ends with the Baptism of the Lord: the Sunday after Epiphany (Sunday Jan 2-8),
+  // or the Monday after when Epiphany falls on Jan 7 or 8.
+  const jan2 = Date.UTC(year, 0, 2);
+  const epiphany = jan2 + ((7 - new Date(jan2).getUTCDay()) % 7) * DAY_MS;
+  const epiphanyDay = new Date(epiphany).getUTCDate();
+  const baptism = epiphany + (epiphanyDay >= 7 ? 1 : 7) * DAY_MS;
+  if (time <= baptism) return 'christmas';
+
+  const easter = easterSunday(year);
+  if (time >= easter - 46 * DAY_MS && time < easter - 3 * DAY_MS) return 'lent';
+  if (time >= easter - 3 * DAY_MS && time < easter) return 'triduum';
+  if (time >= easter && time <= easter + 49 * DAY_MS) return 'easter';
+  return 'ordinary';
+}
+
+const has = (title: string, words: string[]) => words.some((word) => title.includes(word));
+
+/** Vestment color from the season, with the day's title deciding feasts and memorials. */
+export function determineLiturgicalColor(title: string, isoDate: string): string {
   const lower = title.toLowerCase();
+  const season = liturgicalSeason(isoDate);
 
-  // White: Christmas, Easter, feasts of Mary, etc.
-  const whiteKeywords = lang === 'es'
-    ? ['navidad', 'pascua', 'maría', 'inmaculada', 'asunción', 'natividad', 'epifanía', 'ascensión', 'corpus christi', 'sagrado corazón']
-    : ['christmas', 'easter', 'mary', 'immaculate', 'assumption', 'nativity', 'epiphany', 'ascension', 'corpus christi', 'sacred heart'];
-
-  if (whiteKeywords.some(kw => lower.includes(kw))) {
+  if (has(lower, ['all souls', 'fieles difuntos'])) return 'violet';
+  if (has(lower, ['gaudete', 'laetare', 'third sunday of advent', 'tercer domingo de adviento', 'fourth sunday of lent', 'cuarto domingo de cuaresma'])) {
+    return 'rose';
+  }
+  if (has(lower, [
+    'pentecost', 'pentecostés', 'palm sunday', 'domingo de ramos', 'good friday', 'viernes santo',
+    "passion of the lord", 'pasión del señor', 'martyr', 'mártir', 'apostle', 'apóstol', 'evangelist',
+    'evangelista', 'holy cross', 'santa cruz',
+  ])) {
+    return 'red';
+  }
+  if (has(lower, ["lord's supper", 'cena del señor'])) return 'white';
+  if (has(lower, ['solemnity', 'solemnidad', 'feast', 'fiesta', 'christmas', 'navidad', 'immaculate', 'inmaculada', 'easter vigil', 'vigilia pascual'])) {
     return 'white';
   }
 
-  // Red: Pentecost, Palm Sunday, martyrs
-  const redKeywords = lang === 'es'
-    ? ['pentecostés', 'domingo de ramos', 'viernes santo', 'pasión', 'mártir']
-    : ['pentecost', 'palm sunday', 'good friday', 'passion', 'martyr'];
-
-  if (redKeywords.some(kw => lower.includes(kw))) {
-    return 'red';
-  }
-
-  // Violet: Advent, Lent
-  const violetKeywords = lang === 'es'
-    ? ['adviento', 'cuaresma']
-    : ['advent', 'lent'];
-
-  if (violetKeywords.some(kw => lower.includes(kw))) {
-    return 'violet';
-  }
-
-  // Rose: Gaudete, Laetare
-  if (lower.includes('gaudete') || lower.includes('laetare')) {
-    return 'rose';
-  }
-
+  // Memorials in Advent and Lent are commemorations: the day keeps the season's color.
+  if (season === 'advent' || season === 'lent' || season === 'triduum') return 'violet';
+  if (season === 'christmas' || season === 'easter') return 'white';
+  if (has(lower, ['memorial', 'memoria'])) return 'white';
   return 'green';
 }
 

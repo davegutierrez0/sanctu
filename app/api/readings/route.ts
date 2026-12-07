@@ -26,7 +26,7 @@ import {
  */
 
 const CACHE_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const NON_CACHED_LIMIT_PER_USER = 7;
 const NON_CACHED_WINDOW_SECONDS = 60 * 60 * 24; // per-day limit
 
