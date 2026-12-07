@@ -65,6 +65,12 @@ export async function getCachedReadings(
   if (language && cached?.language !== language) {
     return undefined;
   }
+  // Earlier builds stored the server's placeholder psalm as if it were the day's
+  // readings: the readings page marked it cacheState 'ERROR', the hero kept its `error` field.
+  if (cached && (cached.cacheState === 'ERROR' || 'error' in cached)) {
+    await db.dailyReadings.delete(date);
+    return undefined;
+  }
   return cached;
 }
 

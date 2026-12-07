@@ -2,41 +2,33 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from 'redis';
 import { gzipSync, gunzipSync } from 'zlib';
 import { fromLocalISODate, toLocalISODate } from '@/lib/date';
+import {
+  fetchUSCCBFeed,
+  isWithinFeedWindow,
+  usccbToday,
+  type Reading,
+  type ReadingLanguage,
+} from '@/lib/usccb-readings';
 
 /**
  * API Route: /api/readings
- * Fetches daily Mass readings from USCCB with server-side caching
+ * Fetches daily Mass readings from the USCCB RSS feeds with server-side caching
  *
  * Query params:
  * - date: YYYY-MM-DD (defaults to today)
  * - lang: 'en' | 'es' (defaults to 'en')
  *
  * Cache Strategy (USCCB-friendly):
- * - First request for a date+lang: fetch from USCCB, store in Redis
+ * - Cache miss for a date in the feed window: fetch the feed once and store every day it holds in Redis
  * - All subsequent requests: served from Redis cache
  * - TTL: 30 days (readings for a date never change)
- * - Result: Only 1 request to USCCB per day per language
+ * - Dates outside the feed window (future days, or older than 10 days) and not cached return 404
  */
 
 const CACHE_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 const CACHE_VERSION = 'v2';
 const NON_CACHED_LIMIT_PER_USER = 7;
 const NON_CACHED_WINDOW_SECONDS = 60 * 60 * 24; // per-day limit
-
-// URL patterns for each language
-const USCCB_URLS = {
-  en: 'https://bible.usccb.org/bible/readings',
-  es: 'https://bible.usccb.org/es/bible/lecturas',
-};
-
-type ReadingType = 'first' | 'psalm' | 'second' | 'gospel' | 'alleluia';
-
-interface Reading {
-  citation: string;
-  label: string;
-  content: string;
-  type: ReadingType;
-}
 
 // Note: Using Node.js runtime (not Edge) because redis client uses TCP
 export const runtime = 'nodejs';
@@ -108,13 +100,6 @@ async function getRedis() {
   return redisClient;
 }
 
-function formatUSCCBDate(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  const year = String(date.getFullYear()).slice(-2);
-  return `${month}${day}${year}`;
-}
-
 interface CachedReadings {
   readings: Reading[];
   liturgicalColor: string;
@@ -143,10 +128,37 @@ function decompressPayload(serialized: string): CachedReadings {
   }
 }
 
+const ERROR_TEXT: Record<ReadingLanguage, { notPublished: string; noLongerAvailable: string; unavailable: string }> = {
+  en: {
+    notPublished: 'USCCB has not published the readings for this day yet.',
+    noLongerAvailable: 'Readings for this day are no longer available.',
+    unavailable: 'Unable to load readings for this day. Please try again later.',
+  },
+  es: {
+    notPublished: 'USCCB aún no ha publicado las lecturas de este día.',
+    noLongerAvailable: 'Las lecturas de este día ya no están disponibles.',
+    unavailable: 'No se pudieron cargar las lecturas de este día. Inténtalo de nuevo más tarde.',
+  },
+};
+
+function readingsNotFound(message: string) {
+  return NextResponse.json(
+    { error: message },
+    {
+      status: 404,
+      headers: {
+        'Cache-Control': 'public, s-maxage=300',
+        'X-Cache': 'MISS',
+      },
+    }
+  );
+}
+
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const dateParam = searchParams.get('date');
-  const lang = (searchParams.get('lang') || 'en') as 'en' | 'es';
+  const lang: ReadingLanguage = searchParams.get('lang') === 'es' ? 'es' : 'en';
+  const text = ERROR_TEXT[lang];
 
   const date = fromLocalISODate(dateParam);
   const isoDate = toLocalISODate(date);
@@ -171,7 +183,13 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // 2. Cache miss - fetch from USCCB
+    // 2. The feed only holds today and the nine days before; skip USCCB for other dates.
+    const today = usccbToday();
+    if (!isWithinFeedWindow(isoDate, today)) {
+      return readingsNotFound(isoDate > today ? text.notPublished : text.noLongerAvailable);
+    }
+
+    // 3. Cache miss - fetch the USCCB feed
     const { count } = await trackNonCachedMiss(request, lang, redis);
     if (count > NON_CACHED_LIMIT_PER_USER) {
       return NextResponse.json(
@@ -188,37 +206,29 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const usccbDate = formatUSCCBDate(date);
-    const baseUrl = USCCB_URLS[lang];
-    const url = `${baseUrl}/${usccbDate}.cfm`;
+    const byDate = await fetchUSCCBFeed(lang);
+    const cachedAt = Date.now();
 
-    const response = await fetch(url, {
-      headers: {
-        'User-Agent': 'SanctuApp/1.0 (Catholic Prayer App; polite-caching)',
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(`USCCB returned ${response.status}`);
-    }
-
-    const html = await response.text();
-    const parsed = parseUSCCBHTML(html, lang);
-
-    if (!parsed.readings.length) {
-      throw new Error('Parsed zero readings from USCCB');
-    }
-
-    // 3. Store in cache
-    const dataToCache: CachedReadings = {
-      ...parsed,
-      cachedAt: Date.now(),
-      language: lang,
-    };
-
+    // 4. Store every day in the feed, so neighboring days are cache hits
     if (redis) {
-      await redis.setEx(cacheKey, CACHE_TTL_SECONDS, compressPayload(dataToCache));
+      await Promise.all(
+        Array.from(byDate, ([day, parsed]) =>
+          redis.setEx(
+            `readings:${CACHE_VERSION}:${lang}:${day}`,
+            CACHE_TTL_SECONDS,
+            compressPayload({ ...parsed, cachedAt, language: lang })
+          )
+        )
+      );
     }
+
+    const parsed = byDate.get(isoDate);
+    if (!parsed) {
+      // Today's readings appear in the feed at 04:30 US Eastern.
+      return readingsNotFound(text.notPublished);
+    }
+
+    const dataToCache: CachedReadings = { ...parsed, cachedAt, language: lang };
 
     console.log(`[analytics] ${JSON.stringify({ event: 'readings_fetch', cache: 'MISS', date: isoDate, lang, readings: parsed.readings.length })}`);
 
@@ -232,194 +242,15 @@ export async function GET(request: NextRequest) {
     console.log(`[analytics] ${JSON.stringify({ event: 'readings_fetch', cache: 'ERROR', date: isoDate, lang, error: String(error) })}`);
     console.error('Error fetching readings:', error);
 
-    // Return fallback (don't cache failures)
-    const fallbackContent = lang === 'es'
-      ? 'El Señor es mi pastor; nada me falta. En verdes praderas me hace descansar; junto a aguas tranquilas me conduce; me restaura el alma.'
-      : 'The Lord is my shepherd; there is nothing I shall want. In green pastures he makes me lie down; to still waters he leads me; he restores my soul.';
-
-    const fallbackLabel = lang === 'es' ? 'Salmo Responsorial' : 'Responsorial Psalm';
-    const fallbackSeason = lang === 'es' ? 'Tiempo Ordinario' : 'Ordinary Time';
-
     return NextResponse.json(
+      { error: text.unavailable },
       {
-        readings: [
-          {
-            date: isoDate,
-            citation: 'Salmo 23:1-6',
-            label: fallbackLabel,
-            content: fallbackContent,
-            type: 'psalm',
-          },
-        ],
-        liturgicalColor: 'green',
-        season: fallbackSeason,
-        language: lang,
-        error: 'Failed to fetch readings',
-      },
-      {
-        status: 200,
+        status: 503,
         headers: {
-          'Cache-Control': 'public, s-maxage=300', // Short cache for errors
+          'Cache-Control': 'no-store',
           'X-Cache': 'ERROR',
         },
       }
     );
   }
-}
-
-/**
- * Parse USCCB HTML structure
- */
-function parseUSCCBHTML(html: string, lang: 'en' | 'es') {
-  const readings: Reading[] = [];
-
-  const blockRegex = /<div class="innerblock">\s*<div class="content-header">([\s\S]*?)<\/div>\s*<div class="content-body">([\s\S]*?)<\/div>/gi;
-  const blocks = Array.from(html.matchAll(blockRegex));
-
-  blocks.forEach((match) => {
-    const header = match[1];
-    const body = match[2];
-
-    const labelMatch = header.match(/<h3 class="name">\s*(.*?)\s*<\/h3>/i);
-    const rawLabel = labelMatch ? labelMatch[1].trim() : '';
-
-    const addressMatch = header.match(/<div class="address">([\s\S]*?)<\/div>/i);
-    const linkCitationMatch = addressMatch?.[1].match(/<a[^>]*>([\s\S]*?)<\/a>/i);
-    const rawCitation = (linkCitationMatch?.[1] || addressMatch?.[1] || '').trim();
-
-    const content = cleanHTML(body);
-
-    if (!content) return;
-
-    const label = normalizeLabel(rawLabel, lang);
-    // Clean the citation as well to remove HTML entities and unwanted characters
-    const citation = cleanHTML(rawCitation || rawLabel)
-      .replace(/^[>"'""\s>]+/, '')  // Remove leading quotes and >
-      .replace(/[>"'""\s>]+$/, '')  // Remove trailing quotes and >
-      .trim();
-
-    readings.push({
-      citation: citation || label,
-      label,
-      content,
-      type: mapLabelToType(rawLabel, lang),
-    });
-  });
-
-  const titleMatch = html.match(/<div class="wr-block b-lectionary[\s\S]*?<h2>([\s\S]*?)<\/h2>/i);
-  const title = titleMatch ? cleanHTML(titleMatch[1]) : '';
-
-  const liturgicalColor = determineLiturgicalColor(title, lang);
-
-  return {
-    readings,
-    liturgicalColor,
-    season: title || (lang === 'es' ? 'Tiempo Ordinario' : 'Ordinary Time'),
-  };
-}
-
-function determineLiturgicalColor(title: string, lang: 'en' | 'es'): string {
-  const lower = title.toLowerCase();
-
-  // White: Christmas, Easter, feasts of Mary, etc.
-  const whiteKeywords = lang === 'es'
-    ? ['navidad', 'pascua', 'maría', 'inmaculada', 'asunción', 'natividad', 'epifanía', 'ascensión', 'corpus christi', 'sagrado corazón']
-    : ['christmas', 'easter', 'mary', 'immaculate', 'assumption', 'nativity', 'epiphany', 'ascension', 'corpus christi', 'sacred heart'];
-
-  if (whiteKeywords.some(kw => lower.includes(kw))) {
-    return 'white';
-  }
-
-  // Red: Pentecost, Palm Sunday, martyrs
-  const redKeywords = lang === 'es'
-    ? ['pentecostés', 'domingo de ramos', 'viernes santo', 'pasión', 'mártir']
-    : ['pentecost', 'palm sunday', 'good friday', 'passion', 'martyr'];
-
-  if (redKeywords.some(kw => lower.includes(kw))) {
-    return 'red';
-  }
-
-  // Violet: Advent, Lent
-  const violetKeywords = lang === 'es'
-    ? ['adviento', 'cuaresma']
-    : ['advent', 'lent'];
-
-  if (violetKeywords.some(kw => lower.includes(kw))) {
-    return 'violet';
-  }
-
-  // Rose: Gaudete, Laetare
-  if (lower.includes('gaudete') || lower.includes('laetare')) {
-    return 'rose';
-  }
-
-  return 'green';
-}
-
-function cleanHTML(str: string): string {
-  const withBreaks = str
-    .replace(/<\s*br\s*\/?>\s*<\s*br\s*\/?>/gi, '\n\n') // double <br><br> → paragraph break
-    .replace(/<\s*br\s*\/?>/gi, ' ') // single <br> → newline (will be flattened to space)
-    .replace(/<\/p\s*>/gi, '\n') // </p> → single newline (not paragraph break)
-    .replace(/<\/div\s*>/gi, '\n')
-    .replace(/<\/h\d\s*>/gi, '\n');
-
-  return withBreaks
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&quot;/g, '"')
-    .replace(/&ldquo;|&rdquo;/g, '"')
-    .replace(/&lsquo;|&rsquo;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n[ \t]+/g, '\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
-function normalizeLabel(label: string, lang: 'en' | 'es'): string {
-  const lower = label.toLowerCase();
-
-  if (lang === 'es') {
-    if (lower.includes('salmo')) return 'Salmo Responsorial';
-    if (lower.includes('aleluya') || lower.includes('aclamacion') || lower.includes('aclamación')) {
-      return 'Aleluya';
-    }
-    if (lower.includes('evangelio')) return 'Evangelio';
-    if (lower.includes('segunda') || lower.includes('lectura 2')) return 'Segunda Lectura';
-    if (lower.includes('primera') || lower.includes('lectura 1')) return 'Primera Lectura';
-    return label.trim() || 'Lectura';
-  }
-
-  // English
-  if (lower.includes('psalm')) return 'Responsorial Psalm';
-  if (lower.includes('gospel')) return 'Gospel';
-  if (lower.includes('alleluia')) return 'Alleluia';
-  if (lower.includes('second') || lower.includes('reading 2')) return 'Second Reading';
-  if (lower.includes('reading 1')) return 'First Reading';
-  return label.trim() || 'Reading';
-}
-
-function mapLabelToType(label: string, lang: 'en' | 'es'): ReadingType {
-  const lower = label.toLowerCase();
-
-  if (lang === 'es') {
-    if (lower.includes('salmo')) return 'psalm';
-    if (lower.includes('aleluya') || lower.includes('aclamacion') || lower.includes('aclamación')) {
-      return 'alleluia';
-    }
-    if (lower.includes('evangelio')) return 'gospel';
-    if (lower.includes('segunda') || lower.includes('lectura 2')) return 'second';
-    return 'first';
-  }
-
-  // English
-  if (lower.includes('psalm')) return 'psalm';
-  if (lower.includes('gospel')) return 'gospel';
-  if (lower.includes('alleluia')) return 'alleluia';
-  if (lower.includes('second') || lower.includes('reading 2')) return 'second';
-  return 'first';
 }
