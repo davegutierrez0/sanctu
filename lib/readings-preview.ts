@@ -3,18 +3,12 @@
  *
  * The USCCB feed never carries future days, so these come from the MIT-licensed
  * catholic-readings-api (static JSON on GitHub Pages). It lists English citations
- * only: no text, no day title, no alleluia verse. The USCCB feed replaces the preview
- * once the day is published (04:30 US Eastern).
+ * only: no text, no alleluia verse. The day's title and color come from the
+ * liturgical calendar. The USCCB feed replaces the preview once the day is
+ * published (04:30 US Eastern).
  */
-import {
-  determineLiturgicalColor,
-  liturgicalSeason,
-  type Season,
-  type ParsedReadings,
-  type Reading,
-  type ReadingLanguage,
-  type ReadingType,
-} from './usccb-readings.ts';
+import { liturgicalColor, liturgicalDayTitle, liturgicalSeason, type Season } from './liturgical-calendar.ts';
+import type { ParsedReadings, Reading, ReadingLanguage, ReadingType } from './usccb-readings.ts';
 
 const PREVIEW_BASE_URL = 'https://cpbjr.github.io/catholic-readings-api/readings';
 
@@ -72,8 +66,8 @@ export function buildReadingsPreview(
 
   return {
     readings,
-    liturgicalColor: determineLiturgicalColor('', isoDate),
-    season: SEASON_NAMES[liturgicalSeason(isoDate)][lang],
+    liturgicalColor: liturgicalColor(isoDate),
+    season: liturgicalDayTitle(isoDate, lang) ?? SEASON_NAMES[liturgicalSeason(isoDate)][lang],
   };
 }
 

@@ -7,6 +7,8 @@
  * the nine days before; it never holds future days.
  */
 
+import { liturgicalColor } from './liturgical-calendar.ts';
+
 export type ReadingLanguage = 'en' | 'es';
 export type ReadingType = 'first' | 'psalm' | 'second' | 'gospel' | 'alleluia';
 
@@ -89,7 +91,7 @@ export function parseUSCCBFeed(xml: string, lang: ReadingLanguage): Map<string, 
 
     byDate.set(isoDate, {
       readings,
-      liturgicalColor: determineLiturgicalColor(title, isoDate),
+      liturgicalColor: liturgicalColor(isoDate),
       season: title || (lang === 'es' ? 'Tiempo Ordinario' : 'Ordinary Time'),
       ...(copyright && { copyright }),
     });
@@ -153,95 +155,11 @@ function splitHeading(heading: string): { rawLabel: string; citation: string } {
   return known ? { rawLabel: known[1], citation: known[2].trim() } : { rawLabel: text, citation: '' };
 }
 
-/** Easter Sunday (UTC midnight) for a Gregorian year: anonymous Gregorian algorithm. */
-function easterSunday(year: number): number {
-  const a = year % 19;
-  const b = Math.floor(year / 100);
-  const c = year % 100;
-  const d = Math.floor(b / 4);
-  const e = b % 4;
-  const f = Math.floor((b + 8) / 25);
-  const g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - d - g + 15) % 30;
-  const i = Math.floor(c / 4);
-  const k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31);
-  const day = ((h + l - 7 * m + 114) % 31) + 1;
-  return Date.UTC(year, month - 1, day);
-}
-
-export type Season = 'advent' | 'christmas' | 'lent' | 'triduum' | 'easter' | 'ordinary';
-
-/** First Sunday of Advent: the Sunday from Nov 27 to Dec 3. */
-function adventStart(year: number): number {
-  const nov27 = Date.UTC(year, 10, 27);
-  return nov27 + ((7 - new Date(nov27).getUTCDay()) % 7) * DAY_MS;
-}
-
-/** Liturgical season for a date, using the US calendar (Epiphany moved to Sunday). */
-export function liturgicalSeason(isoDate: string): Season {
-  const time = Date.parse(isoDate);
-  const year = new Date(time).getUTCFullYear();
-
-  if (time >= adventStart(year) && time < Date.UTC(year, 11, 25)) return 'advent';
-  if (time >= Date.UTC(year, 11, 25)) return 'christmas';
-
-  // Christmas ends with the Baptism of the Lord: the Sunday after Epiphany (Sunday Jan 2-8),
-  // or the Monday after when Epiphany falls on Jan 7 or 8.
-  const jan2 = Date.UTC(year, 0, 2);
-  const epiphany = jan2 + ((7 - new Date(jan2).getUTCDay()) % 7) * DAY_MS;
-  const epiphanyDay = new Date(epiphany).getUTCDate();
-  const baptism = epiphany + (epiphanyDay >= 7 ? 1 : 7) * DAY_MS;
-  if (time <= baptism) return 'christmas';
-
-  const easter = easterSunday(year);
-  if (time >= easter - 46 * DAY_MS && time < easter - 3 * DAY_MS) return 'lent';
-  if (time >= easter - 3 * DAY_MS && time < easter) return 'triduum';
-  if (time >= easter && time <= easter + 49 * DAY_MS) return 'easter';
-  return 'ordinary';
-}
-
-const has = (title: string, words: string[]) => words.some((word) => title.includes(word));
-
-/** Vestment color from the season, with the day's title deciding feasts and memorials. */
-export function determineLiturgicalColor(title: string, isoDate: string): string {
-  const lower = title.toLowerCase();
-  const season = liturgicalSeason(isoDate);
-
-  if (has(lower, ['all souls', 'fieles difuntos'])) return 'violet';
-
-  // Gaudete (third Sunday of Advent) and Laetare (fourth Sunday of Lent).
-  const time = Date.parse(isoDate);
-  const year = new Date(time).getUTCFullYear();
-  if (time === adventStart(year) + 14 * DAY_MS || time === easterSunday(year) - 21 * DAY_MS) {
-    return 'rose';
-  }
-  if (has(lower, [
-    'pentecost', 'pentecostés', 'palm sunday', 'domingo de ramos', 'good friday', 'viernes santo',
-    "passion of the lord", 'pasión del señor', 'martyr', 'mártir', 'apostle', 'apóstol', 'evangelist',
-    'evangelista', 'holy cross', 'santa cruz',
-  ])) {
-    return 'red';
-  }
-  if (has(lower, ["lord's supper", 'cena del señor'])) return 'white';
-  if (has(lower, ['solemnity', 'solemnidad', 'feast', 'fiesta', 'christmas', 'navidad', 'immaculate', 'inmaculada', 'easter vigil', 'vigilia pascual'])) {
-    return 'white';
-  }
-
-  // Memorials in Advent and Lent are commemorations: the day keeps the season's color.
-  if (season === 'advent' || season === 'lent' || season === 'triduum') return 'violet';
-  if (season === 'christmas' || season === 'easter') return 'white';
-  if (has(lower, ['memorial', 'memoria'])) return 'white';
-  return 'green';
-}
-
 function cleanHTML(str: string): string {
   const withBreaks = str
     .replace(/<\s*br\s*\/?>\s*<\s*br\s*\/?>/gi, '\n\n') // double <br><br> → paragraph break
-    .replace(/<\s*br\s*\/?>/gi, '\n') // single <br> → line break (USCCB requires sense lines kept)
-    .replace(/<\/p\s*>/gi, '\n\n') // </p> → paragraph (stanza) break
+    .replace(/<\s*br\s*\/?>/gi, ' ') // single <br> → newline (will be flattened to space)
+    .replace(/<\/p\s*>/gi, '\n') // </p> → single newline (not paragraph break)
     .replace(/<\/div\s*>/gi, '\n')
     .replace(/<\/h\d\s*>/gi, '\n');
 

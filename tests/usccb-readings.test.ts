@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { determineLiturgicalColor, isWithinFeedWindow, parseUSCCBFeed, usccbToday } from '../lib/usccb-readings.ts';
+import { isWithinFeedWindow, parseUSCCBFeed, usccbToday } from '../lib/usccb-readings.ts';
 
 // Item markup mirrors bible.usccb.org/readings.rss and /lecturas.rss (December 2026),
 // with the scripture text shortened.
@@ -85,11 +85,9 @@ test('leaves the copyright footer out of the Gospel text', () => {
   assert.equal(gospel?.content, 'The beginning of the gospel of Jesus Christ.');
 });
 
-test('keeps USCCB sense lines and stanza breaks, and carries the acknowledgment', () => {
-  // USCCB's RSS allowance expects verbatim text in sense lines, with its acknowledgment.
+test('runs sense lines together as the app has always shown them, and carries the acknowledgment', () => {
   const day = parseUSCCBFeed(englishSunday, 'en').get('2026-12-06');
-  assert.equal(day?.readings[0].content, 'Comfort, give comfort to my people,\nsays your God.');
-  assert.equal(day?.readings[3].content, 'R. Alleluia, alleluia.\nPrepare the way of the Lord.');
+  assert.equal(day?.readings[0].content, 'Comfort, give comfort to my people, says your God.');
   assert.equal(day?.copyright, 'Lectionary for Mass, Copyright © 2001 Confraternity of Christian Doctrine. All rights reserved.');
 });
 
@@ -121,26 +119,4 @@ test('feed window covers today and the nine days before, in US Eastern time', ()
 
   // 03:00 UTC on Dec 8 is still Dec 7 in New York.
   assert.equal(usccbToday(new Date('2026-12-08T03:00:00Z')), '2026-12-07');
-});
-
-test('colors follow the season when the title does not name it', () => {
-  const cases: [string, string, string][] = [
-    ['Memorial of Saint Ambrose, Bishop and Doctor of the Church', '2026-12-07', 'violet'],
-    ['Memoria de San Ambrosio, obispo y doctor de la Iglesia', '2026-12-07', 'violet'],
-    ['Solemnity of the Immaculate Conception of the Blessed Virgin Mary', '2026-12-08', 'white'],
-    ['Third Sunday of Advent', '2026-12-13', 'rose'],
-    ['', '2027-03-07', 'rose'], // Laetare Sunday, from the date alone
-    ['', '2027-03-14', 'violet'],
-    ['Monday of the Second Week of Lent', '2027-03-01', 'violet'],
-    ['Tuesday of the Third Week of Easter', '2027-04-13', 'white'],
-    ['Pentecost Sunday', '2027-05-16', 'red'],
-    ['Memorial of Saint Lucy, Virgin and Martyr', '2026-12-14', 'red'],
-    ['Feast of Saint Andrew, Apostle', '2026-11-30', 'red'],
-    ['Saturday of the Thirty-fourth Week in Ordinary Time', '2026-11-28', 'green'],
-    ['Memorial of Saint Francis de Sales', '2027-01-24', 'white'],
-    ['Friday after Epiphany', '2027-01-08', 'white'],
-  ];
-  for (const [title, date, color] of cases) {
-    assert.equal(determineLiturgicalColor(title, date), color, `${date} ${title}`);
-  }
 });

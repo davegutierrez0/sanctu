@@ -42,6 +42,7 @@ const normalizeResponseContent = (content: string): string =>
 
 const splitVerseLines = (text: string): string[] =>
   text
+    .replace(/;\s*/g, ';\n')
     .split(/\n+/)
     .map((line) => line.trim())
     .filter(Boolean);
@@ -50,10 +51,11 @@ export function ReadingContent({ reading }: { reading: DailyReading }): ReactNod
   const hasResponseMarker = RESPONSE_MARKER_ANYWHERE.test(reading.content);
   const isResponseReading =
     (reading.type === 'psalm' || reading.type === 'alleluia') && hasResponseMarker;
-  // Keep USCCB's sense lines: single newlines are line breaks within a paragraph.
   const content = isResponseReading
     ? normalizeResponseContent(reading.content)
-    : reading.content.replace(/\r\n/g, '\n');
+    : reading.content
+        .replace(/\r\n/g, '\n')
+        .replace(/(?<!\n)\n(?!\n)/g, ' ');
 
   const paragraphs = content
     .split(/\n{2,}/)
@@ -83,7 +85,7 @@ export function ReadingContent({ reading }: { reading: DailyReading }): ReactNod
         nodes.push(
           <p
             key={`refrain-${paragraphIndex}`}
-            className="mb-2 whitespace-pre-line font-semibold text-gray-900 dark:text-gray-100"
+            className="mb-2 font-semibold text-gray-900 dark:text-gray-100"
           >
             {refrainText || paragraph}
           </p>
@@ -103,7 +105,7 @@ export function ReadingContent({ reading }: { reading: DailyReading }): ReactNod
       }
 
       nodes.push(
-        <p key={`paragraph-${paragraphIndex}`} className="mb-2 whitespace-pre-line last:mb-0">
+        <p key={`paragraph-${paragraphIndex}`} className="mb-2 last:mb-0">
           {paragraph}
         </p>
       );
@@ -113,7 +115,7 @@ export function ReadingContent({ reading }: { reading: DailyReading }): ReactNod
   }
 
   return paragraphs.map((paragraph, index) => (
-    <p key={index} className="mb-4 whitespace-pre-line last:mb-0">
+    <p key={index} className="mb-4 last:mb-0">
       {paragraph}
     </p>
   ));

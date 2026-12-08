@@ -27,7 +27,7 @@ import { fetchReadingsPreview } from '@/lib/readings-preview';
  */
 
 const CACHE_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 const NON_CACHED_LIMIT_PER_USER = 7;
 const NON_CACHED_WINDOW_SECONDS = 60 * 60 * 24; // per-day limit
 

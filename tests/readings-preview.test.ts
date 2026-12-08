@@ -42,7 +42,7 @@ test('builds a citation-only preview with labels, season and color for the day',
     ['Segunda Lectura', '1 Tesalonicenses 5, 16-24', 'second', ''],
     ['Evangelio', 'Juan 1, 6-8. 19-28', 'gospel', ''],
   ]);
-  assert.equal(es?.season, 'Adviento');
+  assert.equal(es?.season, 'Tercer Domingo de Adviento');
   assert.equal(es?.liturgicalColor, 'rose'); // Gaudete Sunday
 
   assert.equal(buildReadingsPreview(day, '2026-12-13', 'en')?.readings[3].label, 'Gospel');
