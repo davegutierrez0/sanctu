@@ -19,6 +19,7 @@ export interface DailyReadings {
   fetchedAt: number; // timestamp
   cacheState?: 'HIT' | 'MISS' | 'ERROR' | 'FETCH' | 'RATE_LIMIT' | 'PREVIEW';
   preview?: boolean; // citations only; USCCB has not published the text yet
+  copyright?: string; // acknowledgment USCCB requires beneath the readings
 }
 
 export interface UserPreferences {
@@ -72,6 +73,9 @@ export async function getCachedReadings(
     await db.dailyReadings.delete(date);
     return undefined;
   }
+  // Entries saved before the readings kept USCCB's sense lines lack the acknowledgment;
+  // refetch them (the fresh copy overwrites this one).
+  if (cached && !cached.copyright) return undefined;
   return cached;
 }
 

@@ -21,6 +21,7 @@ export interface ParsedReadings {
   readings: Reading[];
   liturgicalColor: string;
   season: string;
+  copyright?: string; // acknowledgment USCCB requires beneath the readings
 }
 
 export const USCCB_FEED_URLS: Record<ReadingLanguage, string> = {
@@ -68,6 +69,9 @@ export async function fetchUSCCBFeed(lang: ReadingLanguage): Promise<Map<string,
 
 export function parseUSCCBFeed(xml: string, lang: ReadingLanguage): Map<string, ParsedReadings> {
   const byDate = new Map<string, ParsedReadings>();
+  // The channel notice credits the right lectionary for each language; Spanish items
+  // repeat the English notice.
+  const copyright = decodeXML(xml.match(/<copyright>([\s\S]*?)<\/copyright>/i)?.[1] ?? '').trim();
 
   for (const [, item] of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
     // Item links end in MMDDYY.cfm, the same date key the reading pages use.
@@ -87,6 +91,7 @@ export function parseUSCCBFeed(xml: string, lang: ReadingLanguage): Map<string, 
       readings,
       liturgicalColor: determineLiturgicalColor(title, isoDate),
       season: title || (lang === 'es' ? 'Tiempo Ordinario' : 'Ordinary Time'),
+      ...(copyright && { copyright }),
     });
   }
 
@@ -235,8 +240,8 @@ export function determineLiturgicalColor(title: string, isoDate: string): string
 function cleanHTML(str: string): string {
   const withBreaks = str
     .replace(/<\s*br\s*\/?>\s*<\s*br\s*\/?>/gi, '\n\n') // double <br><br> → paragraph break
-    .replace(/<\s*br\s*\/?>/gi, ' ') // single <br> → newline (will be flattened to space)
-    .replace(/<\/p\s*>/gi, '\n') // </p> → single newline (not paragraph break)
+    .replace(/<\s*br\s*\/?>/gi, '\n') // single <br> → line break (USCCB requires sense lines kept)
+    .replace(/<\/p\s*>/gi, '\n\n') // </p> → paragraph (stanza) break
     .replace(/<\/div\s*>/gi, '\n')
     .replace(/<\/h\d\s*>/gi, '\n');
 

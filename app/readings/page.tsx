@@ -19,6 +19,7 @@ interface ReadingsData {
   language?: 'en' | 'es';
   cacheState?: 'HIT' | 'MISS' | 'ERROR' | 'FETCH' | 'RATE_LIMIT' | 'PREVIEW';
   preview?: boolean;
+  copyright?: string;
 }
 
 const READINGS_UI = {
@@ -103,6 +104,7 @@ export default function ReadingsPage() {
             liturgicalColor: cached.liturgicalColor,
             season: cached.season,
             saint: cached.saint,
+            copyright: cached.copyright,
             language: cached.language,
             cacheState: cached.cacheState || 'HIT',
           },
@@ -154,6 +156,7 @@ export default function ReadingsPage() {
           liturgicalColor: data.liturgicalColor,
           season: data.season,
           saint: data.saint,
+          copyright: data.copyright,
           fetchedAt: Date.now(),
           cacheState,
         };
@@ -377,6 +380,9 @@ export default function ReadingsPage() {
                   )}
                 </article>
               ))}
+              {currentReadings.copyright && (
+                <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{currentReadings.copyright}</p>
+              )}
             </div>
           )}
 

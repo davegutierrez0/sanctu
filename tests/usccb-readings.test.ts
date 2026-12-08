@@ -13,6 +13,7 @@ const footer = '\n\n - - -<br>\n\t<p>Lectionary for Mass for Use in the Dioceses
 function feed(items: { title: string; link: string; description: string }[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>USCCB Daily Readings</title>
+<copyright>Lectionary for Mass, Copyright &#169; 2001 Confraternity of Christian Doctrine. All rights reserved.</copyright>
 ${items
   .map(
     (item) => `<item>
@@ -82,6 +83,14 @@ test('reads every section of the English feed, not just the psalm', () => {
 test('leaves the copyright footer out of the Gospel text', () => {
   const gospel = parseUSCCBFeed(englishSunday, 'en').get('2026-12-06')?.readings.at(-1);
   assert.equal(gospel?.content, 'The beginning of the gospel of Jesus Christ.');
+});
+
+test('keeps USCCB sense lines and stanza breaks, and carries the acknowledgment', () => {
+  // USCCB's RSS allowance expects verbatim text in sense lines, with its acknowledgment.
+  const day = parseUSCCBFeed(englishSunday, 'en').get('2026-12-06');
+  assert.equal(day?.readings[0].content, 'Comfort, give comfort to my people,\nsays your God.');
+  assert.equal(day?.readings[3].content, 'R. Alleluia, alleluia.\nPrepare the way of the Lord.');
+  assert.equal(day?.copyright, 'Lectionary for Mass, Copyright © 2001 Confraternity of Christian Doctrine. All rights reserved.');
 });
 
 test('splits Spanish headings into label and citation and keys each item by its date', () => {

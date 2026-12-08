@@ -29,8 +29,8 @@ const prayerIds = [
   'after-communion',
 ];
 
-test('pre-caches every offline app route and prayer detail in version v11', () => {
-  assert.match(source, /const VERSION = ['"]v11['"]/);
+test('pre-caches every offline app route and prayer detail in version v12', () => {
+  assert.match(source, /const VERSION = ['"]v12['"]/);
   for (const route of ['/', '/mass-guide', '/morning-prayer', '/prayers', '/readings', '/rosary', '/offline.html']) {
     assert.ok(source.includes(`'${route}'`), `missing static route ${route}`);
   }
