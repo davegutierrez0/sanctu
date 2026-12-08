@@ -120,6 +120,8 @@ test('colors follow the season when the title does not name it', () => {
     ['Memoria de San Ambrosio, obispo y doctor de la Iglesia', '2026-12-07', 'violet'],
     ['Solemnity of the Immaculate Conception of the Blessed Virgin Mary', '2026-12-08', 'white'],
     ['Third Sunday of Advent', '2026-12-13', 'rose'],
+    ['', '2027-03-07', 'rose'], // Laetare Sunday, from the date alone
+    ['', '2027-03-14', 'violet'],
     ['Monday of the Second Week of Lent', '2027-03-01', 'violet'],
     ['Tuesday of the Third Week of Easter', '2027-04-13', 'white'],
     ['Pentecost Sunday', '2027-05-16', 'red'],

@@ -9,6 +9,7 @@ import {
   type Reading,
   type ReadingLanguage,
 } from '@/lib/usccb-readings';
+import { fetchReadingsPreview } from '@/lib/readings-preview';
 
 /**
  * API Route: /api/readings
@@ -154,6 +155,23 @@ function readingsNotFound(message: string) {
   );
 }
 
+/** Citations for a day USCCB has not published yet, or 404 when the preview source lacks it. */
+async function previewOrNotFound(isoDate: string, lang: ReadingLanguage, message: string) {
+  const preview = await fetchReadingsPreview(isoDate, lang);
+  if (!preview) return readingsNotFound(message);
+
+  console.log(`[analytics] ${JSON.stringify({ event: 'readings_fetch', cache: 'PREVIEW', date: isoDate, lang })}`);
+  return NextResponse.json(
+    { ...preview, language: lang, preview: true },
+    {
+      headers: {
+        'Cache-Control': 'public, s-maxage=900',
+        'X-Cache': 'PREVIEW',
+      },
+    }
+  );
+}
+
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const dateParam = searchParams.get('date');
@@ -186,7 +204,9 @@ export async function GET(request: NextRequest) {
     // 2. The feed only holds today and the nine days before; skip USCCB for other dates.
     const today = usccbToday();
     if (!isWithinFeedWindow(isoDate, today)) {
-      return readingsNotFound(isoDate > today ? text.notPublished : text.noLongerAvailable);
+      return isoDate > today
+        ? await previewOrNotFound(isoDate, lang, text.notPublished)
+        : readingsNotFound(text.noLongerAvailable);
     }
 
     // 3. Cache miss - fetch the USCCB feed
@@ -225,7 +245,7 @@ export async function GET(request: NextRequest) {
     const parsed = byDate.get(isoDate);
     if (!parsed) {
       // Today's readings appear in the feed at 04:30 US Eastern.
-      return readingsNotFound(text.notPublished);
+      return await previewOrNotFound(isoDate, lang, text.notPublished);
     }
 
     const dataToCache: CachedReadings = { ...parsed, cachedAt, language: lang };

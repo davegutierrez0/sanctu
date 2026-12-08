@@ -79,7 +79,7 @@ async function staleWhileRevalidate(request, event) {
   const cache = await caches.open(DATA_CACHE);
   const cached = await cache.match(request);
   const update = fetch(request).then(async (response) => {
-    if (response.ok) await cache.put(request, response.clone());
+    if (response.ok && response.headers.get('X-Cache') !== 'PREVIEW') await cache.put(request, response.clone());
     return response;
   });
 

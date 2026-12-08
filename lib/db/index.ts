@@ -17,7 +17,8 @@ export interface DailyReadings {
   season: string;
   saint?: string;
   fetchedAt: number; // timestamp
-  cacheState?: 'HIT' | 'MISS' | 'ERROR' | 'FETCH' | 'RATE_LIMIT';
+  cacheState?: 'HIT' | 'MISS' | 'ERROR' | 'FETCH' | 'RATE_LIMIT' | 'PREVIEW';
+  preview?: boolean; // citations only; USCCB has not published the text yet
 }
 
 export interface UserPreferences {

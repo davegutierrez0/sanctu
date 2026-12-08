@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronLeft, ChevronRight, Printer } from 'lucide-react';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { toLocalISODate } from '@/lib/date';
 import { useLanguage } from '@/components/ThemeProvider';
 import { ReadingContent } from '@/components/ReadingContent';
@@ -17,7 +17,8 @@ interface ReadingsData {
   season: string;
   saint?: string;
   language?: 'en' | 'es';
-  cacheState?: 'HIT' | 'MISS' | 'ERROR' | 'FETCH' | 'RATE_LIMIT';
+  cacheState?: 'HIT' | 'MISS' | 'ERROR' | 'FETCH' | 'RATE_LIMIT' | 'PREVIEW';
+  preview?: boolean;
 }
 
 const READINGS_UI = {
@@ -33,6 +34,7 @@ const READINGS_UI = {
     fetchError: 'Failed to fetch readings',
     errorFallback: 'Unable to load readings for this day. Please try again later.',
     tryAgain: 'Try Again',
+    previewNotice: 'USCCB publishes the full text at 4:30 a.m. Eastern on the day. Until then, here are the citations.',
     empty: 'No readings available for this day.',
     printFooter: 'Printed from Sanctu App',
   },
@@ -48,6 +50,7 @@ const READINGS_UI = {
     fetchError: 'No se pudieron cargar las lecturas',
     errorFallback: 'No se pudieron cargar las lecturas de este día. Inténtalo de nuevo más tarde.',
     tryAgain: 'Intentar de nuevo',
+    previewNotice: 'USCCB publica el texto completo a las 4:30 a. m. (hora del Este) del mismo día. Mientras tanto, aquí están las citas.',
     empty: 'No hay lecturas disponibles para este día.',
     printFooter: 'Impreso desde Sanctu App',
   },
@@ -55,6 +58,11 @@ const READINGS_UI = {
 
 export default function ReadingsPage() {
   const { language } = useLanguage();
+  // The page can switch language while a fetch for the old language is in flight.
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
   const text = READINGS_UI[language];
   const [currentDate, setCurrentDate] = useState<string>(toLocalISODate());
   const [readingsByDate, setReadingsByDate] = useState<Record<string, ReadingsData>>({});
@@ -134,6 +142,7 @@ export default function ReadingsPage() {
 
         const data = (await response.json()) as ReadingsData;
         const cacheState = (response.headers.get('X-Cache') as ReadingsData['cacheState']) || 'FETCH';
+        if (lang !== languageRef.current) return data;
         const hydrated: ReadingsData = { ...data, cacheState };
         setReadingsByDate((prev) => ({ ...prev, [date]: hydrated }));
         if (!silent) analytics.readingsViewed(date, lang, cacheState);
@@ -149,9 +158,12 @@ export default function ReadingsPage() {
           cacheState,
         };
 
-        cacheReadings(payload).catch((err) =>
-          console.error('Failed to persist readings cache', err)
-        );
+        // A preview is replaced by the published text, so only published text is kept offline.
+        if (!data.preview) {
+          cacheReadings(payload).catch((err) =>
+            console.error('Failed to persist readings cache', err)
+          );
+        }
         return data;
       } catch (err) {
         const message =
@@ -342,6 +354,9 @@ export default function ReadingsPage() {
           {/* Readings */}
           {currentReadings && currentReadings.readings.length > 0 && (
             <div className="space-y-12">
+              {currentReadings.preview && (
+                <p className="text-center text-sm text-gray-600 dark:text-gray-400">{text.previewNotice}</p>
+              )}
               {currentReadings.readings.map((reading, index) => (
                 <article
                   key={index}
@@ -355,9 +370,11 @@ export default function ReadingsPage() {
                       {reading.citation}
                     </h2>
                   </header>
-                  <div className="prayer-text text-gray-800 dark:text-gray-200 leading-relaxed">
-                    <ReadingContent reading={reading} />
-                  </div>
+                  {reading.content && (
+                    <div className="prayer-text text-gray-800 dark:text-gray-200 leading-relaxed">
+                      <ReadingContent reading={reading} />
+                    </div>
+                  )}
                 </article>
               ))}
             </div>

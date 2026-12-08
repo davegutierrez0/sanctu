@@ -49,7 +49,7 @@ export function LiturgicalHero() {
         const fresh = await response.json() as Omit<DailyReadings, 'date' | 'fetchedAt'>;
         const localizedFresh = { ...fresh, language: fresh.language ?? language };
         if (isActive) setSummary(localizedFresh);
-        await cacheReadings({ ...localizedFresh, date: isoDate, fetchedAt: Date.now() });
+        if (!fresh.preview) await cacheReadings({ ...localizedFresh, date: isoDate, fetchedAt: Date.now() });
       } catch {
         // The cached summary, when present, remains visible offline.
       }

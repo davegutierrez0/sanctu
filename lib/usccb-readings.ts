@@ -167,17 +167,20 @@ function easterSunday(year: number): number {
   return Date.UTC(year, month - 1, day);
 }
 
-type Season = 'advent' | 'christmas' | 'lent' | 'triduum' | 'easter' | 'ordinary';
+export type Season = 'advent' | 'christmas' | 'lent' | 'triduum' | 'easter' | 'ordinary';
+
+/** First Sunday of Advent: the Sunday from Nov 27 to Dec 3. */
+function adventStart(year: number): number {
+  const nov27 = Date.UTC(year, 10, 27);
+  return nov27 + ((7 - new Date(nov27).getUTCDay()) % 7) * DAY_MS;
+}
 
 /** Liturgical season for a date, using the US calendar (Epiphany moved to Sunday). */
 export function liturgicalSeason(isoDate: string): Season {
   const time = Date.parse(isoDate);
   const year = new Date(time).getUTCFullYear();
 
-  // Advent starts on the Sunday from Nov 27 to Dec 3.
-  const nov27 = Date.UTC(year, 10, 27);
-  const adventStart = nov27 + ((7 - new Date(nov27).getUTCDay()) % 7) * DAY_MS;
-  if (time >= adventStart && time < Date.UTC(year, 11, 25)) return 'advent';
+  if (time >= adventStart(year) && time < Date.UTC(year, 11, 25)) return 'advent';
   if (time >= Date.UTC(year, 11, 25)) return 'christmas';
 
   // Christmas ends with the Baptism of the Lord: the Sunday after Epiphany (Sunday Jan 2-8),
@@ -203,7 +206,11 @@ export function determineLiturgicalColor(title: string, isoDate: string): string
   const season = liturgicalSeason(isoDate);
 
   if (has(lower, ['all souls', 'fieles difuntos'])) return 'violet';
-  if (has(lower, ['gaudete', 'laetare', 'third sunday of advent', 'tercer domingo de adviento', 'fourth sunday of lent', 'cuarto domingo de cuaresma'])) {
+
+  // Gaudete (third Sunday of Advent) and Laetare (fourth Sunday of Lent).
+  const time = Date.parse(isoDate);
+  const year = new Date(time).getUTCFullYear();
+  if (time === adventStart(year) + 14 * DAY_MS || time === easterSunday(year) - 21 * DAY_MS) {
     return 'rose';
   }
   if (has(lower, [
