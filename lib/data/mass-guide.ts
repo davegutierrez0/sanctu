@@ -461,7 +461,7 @@ const MASS_GUIDE_SECTIONS: MassGuideSection[] = [
       },
       {
         type: 'text',
-        en: 'Priest: Ite, missa est.',
+        en: 'Priest: Go forth, the Mass is ended.',
         es: 'Sacerdote: La misa ha terminado. Vayan en paz.',
       },
       {

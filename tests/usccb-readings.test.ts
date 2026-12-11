@@ -85,6 +85,21 @@ test('leaves the copyright footer out of the Gospel text', () => {
   assert.equal(gospel?.content, 'The beginning of the gospel of Jesus Christ.');
 });
 
+test('keeps the notice out of the Gospel on optional-memorial days', () => {
+  // USCCB adds a "Readings for the Optional Memorial" link list after the Gospel (Dec 10, 2026).
+  const xml = feed([
+    {
+      title: 'Thursday of the Second Week of Advent',
+      link: 'https://bible.usccb.org/bible/readings/121026.cfm',
+      description:
+        '<h4>Gospel  <a href="https://bible.usccb.org/bible/matthew/11?11 ">Matthew 11:11-15</a></h4> \n<div class="poetry"><p>Jesus said to the crowds.</p>\n</div>\n' +
+        '<ul class="nested"><li>Readings for the <a href="https://bible.usccb.org/bible/readings/1210-memorial-our-lady-of-loreto.cfm" class="item" hreflang="en">Optional Memorial of Our Lady of Loreto</a></li></ul>\n' +
+        footer,
+    },
+  ]);
+  assert.equal(parseUSCCBFeed(xml, 'en').get('2026-12-10')?.readings[0].content, 'Jesus said to the crowds.');
+});
+
 test('runs sense lines together as the app has always shown them, and carries the acknowledgment', () => {
   const day = parseUSCCBFeed(englishSunday, 'en').get('2026-12-06');
   assert.equal(day?.readings[0].content, 'Comfort, give comfort to my people, says your God.');

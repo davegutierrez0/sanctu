@@ -52,6 +52,10 @@ export class SanctuDB extends Dexie {
       preferences: 'id',
       rosaryProgress: 'date',
     });
+
+    // Readings saved before Dec 10, 2026 may hold the old placeholder psalm, or the USCCB
+    // copyright notice inside the Gospel. Drop them once; pages fetch fresh copies.
+    this.version(2).stores({}).upgrade((tx) => tx.table('dailyReadings').clear());
   }
 }
 
@@ -67,15 +71,6 @@ export async function getCachedReadings(
   if (language && cached?.language !== language) {
     return undefined;
   }
-  // Earlier builds stored the server's placeholder psalm as if it were the day's
-  // readings: the readings page marked it cacheState 'ERROR', the hero kept its `error` field.
-  if (cached && (cached.cacheState === 'ERROR' || 'error' in cached)) {
-    await db.dailyReadings.delete(date);
-    return undefined;
-  }
-  // Entries saved before the readings kept USCCB's sense lines lack the acknowledgment;
-  // refetch them (the fresh copy overwrites this one).
-  if (cached && !cached.copyright) return undefined;
   return cached;
 }
 

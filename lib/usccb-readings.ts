@@ -115,8 +115,11 @@ function decodeXML(value: string): string {
 }
 
 function parseReadings(description: string, lang: ReadingLanguage): Reading[] {
-  // Drop the " - - -" separator and the copyright notice after the last section.
-  const body = description.replace(/<\/div>\s*-\s*-\s*-[\s\S]*$/i, '</div>');
+  // Drop "Readings for the Optional Memorial…" link lists, and everything from the " - - -"
+  // separator on: USCCB puts its copyright notice there.
+  const body = description
+    .replace(/<ul class="nested">[\s\S]*?<\/ul>/gi, '')
+    .replace(/\s-\s-\s-[\s\S]*$/, '');
   const readings: Reading[] = [];
 
   for (const [, heading, section] of body.matchAll(/<h4[^>]*>([\s\S]*?)<\/h4>([\s\S]*?)(?=<h4|$)/gi)) {

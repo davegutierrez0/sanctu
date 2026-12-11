@@ -14,7 +14,7 @@ import { fetchUSCCBFeed, type ParsedReadings } from '@/lib/usccb-readings';
  */
 
 const CACHE_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 
 interface CachedReadings extends ParsedReadings {
   cachedAt: number;

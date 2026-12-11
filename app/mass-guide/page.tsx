@@ -76,6 +76,7 @@ const READING_SLOT_LABELS: Record<MassGuideReadingSlot, { en: string; es: string
 
 interface ReadingsResponse {
   readings?: DailyReading[];
+  copyright?: string;
   error?: string;
 }
 
@@ -87,6 +88,7 @@ export default function MassGuidePage() {
   const [dailyReadings, setDailyReadings] = useState<DailyReading[]>([]);
   const [readingsLoading, setReadingsLoading] = useState(true);
   const [readingsError, setReadingsError] = useState<string | null>(null);
+  const [readingsCopyright, setReadingsCopyright] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -105,10 +107,12 @@ export default function MassGuidePage() {
 
         if (!cancelled) {
           setDailyReadings(Array.isArray(data.readings) ? data.readings : []);
+          setReadingsCopyright(data.copyright ?? null);
         }
       } catch (error) {
         if (!cancelled) {
           setDailyReadings([]);
+          setReadingsCopyright(null);
           setReadingsError(
             error instanceof Error ? error.message : 'Unable to load daily readings'
           );
@@ -293,6 +297,7 @@ export default function MassGuidePage() {
 
         <footer className="pt-6 border-t border-gray-200 dark:border-gray-700 text-center text-sm text-gray-500 dark:text-gray-400">
           {ui.footer}
+          {readingsCopyright && <p className="mt-3 text-xs">{readingsCopyright}</p>}
         </footer>
       </main>
       <BottomNav />
